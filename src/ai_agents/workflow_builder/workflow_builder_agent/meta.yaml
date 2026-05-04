@@ -1,0 +1,6 @@
+agent_name: workflow_builder_agent
+path: /workflow-builder-agent
+description: Workflow Builder Agent
+tags:
+  - workflow_builder_agent
+  - workflow_builder

@@ -1,0 +1,84 @@
+serviceName: 'wf-ai-agent'
+modifiedServiceName: 'wf-ai-agent'
+
+IsDbUpgradeEnabled: "false"
+isPrismaMigrationEnabled: "false"
+prismaMigrationsFolder: "db-upgrade"
+trivyScan: "false"
+IsUtEnabled: "false"
+
+microservicesName:
+  wf-ai-agent-app:
+    isServiceEnabled: true
+    isOTELEnabled: true
+    serviceName: 'wf-ai-agent-service'
+    isHpaEnabled: true
+    name: 'wf-ai-agent-app'
+    labels:
+      name: 'wf-ai-agent-app'
+      team: 'workflow-builder'
+    repo: 'wf-ai-agent-app'
+    dockerFileLocation: './'
+    startUpProbe:
+      create: true
+      path: /startUpProbe
+      initialDelaySeconds: 10
+      periodSeconds: 5
+      failureThreshold: 10
+      timeoutSeconds: 4
+      successThreshold: 1
+    readinessProbe:
+      create: true
+      path: /readinessProbe
+      initialDelaySeconds: 1
+      periodSeconds: 5
+      failureThreshold: 2
+      timeoutSeconds: 4
+      successThreshold: 1
+    livenessProbe:
+      create: true
+      path: /livenessProbe
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      failureThreshold: 2
+      timeoutSeconds: 4
+      successThreshold: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 300Mi
+      limits:
+        cpu: 150m
+        memory: 350Mi
+
+extraVolumes:
+  - name: agent-data
+    path: /app/.local
+  - name: agent-cache
+    path: /app/.cache
+  - name: agent-config
+    path: /app/.config
+  - name: tmp-volume
+    path: /tmp
+
+startUpProbe:
+  create: true
+  path: /startUpProbe
+
+livenessProbe:
+  create: true
+  path: /livenessProbe
+
+readinessProbe:
+  create: true
+  path: /readinessProbe
+
+ingress:
+  className: ''
+  paths:
+    - path: /v1/wf-ai-agent
+      pathType: ImplementationSpecific
+      serviceName: wf-ai-agent-service
+    - path: /v1/wf-ai-agent/*
+      pathType: ImplementationSpecific
+      serviceName: wf-ai-agent-service

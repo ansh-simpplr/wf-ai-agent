@@ -1,0 +1,283 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GENERATED_PROJECT_DIR: /tmp/test-project
+
+jobs:
+  # ---------------------------------------------------------------
+  # Job 1: Lint, Format Check & Type Check (fast fail)
+  # ---------------------------------------------------------------
+  lint:
+    name: Lint, Format & Type Check
+    runs-on: kubernetes
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Generate project from template (includes first agent)
+        run: |
+          uv tool install copier
+          copier copy . $GENERATED_PROJECT_DIR \
+            --data project_id=ci-test-agent \
+            --data rest_enabled=true \
+            --data kafka_enabled=true \
+            --data websocket_enabled=true \
+            --data mongo_enabled=true \
+            --data redis_enabled=true \
+            --data sql_enabled=true \
+            --data memory_enabled=true \
+            --data agent_name=ci_test_agent \
+            --data 'agent_description=CI test agent' \
+            --data route_path=/ci-test \
+            --data team_name=ci_team \
+            --data 'framework=CrewAI' \
+            --defaults --trust
+
+      - name: Inject GitHub token into pyproject.toml
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: |
+          sed -i 's|https://github.com/Simpplr/ai-platform-infra-sdk.git|https://x-access-token:${{ secrets.SIMPPLR_AI_INFRA_SDK_TOKEN }}@github.com/Simpplr/ai-platform-infra-sdk.git|g' pyproject.toml
+
+      - name: Install dependencies
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: uv sync --extra dev
+
+      - name: Lint & import sort check with ruff
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: uv run ruff check .
+
+      - name: Format check with ruff
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: uv run ruff format --check .
+
+      - name: Type check with mypy
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: uv run mypy --config-file pyproject.toml .
+
+  # ---------------------------------------------------------------
+  # Job 2: Unit Tests + Coverage
+  # ---------------------------------------------------------------
+  unit-tests:
+    name: Unit Tests & Coverage
+    runs-on: kubernetes
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Generate project from template (includes first agent)
+        run: |
+          uv tool install copier
+          copier copy . $GENERATED_PROJECT_DIR \
+            --data project_id=ci-test-agent \
+            --data rest_enabled=true \
+            --data kafka_enabled=true \
+            --data websocket_enabled=true \
+            --data mongo_enabled=true \
+            --data redis_enabled=true \
+            --data sql_enabled=true \
+            --data memory_enabled=true \
+            --data agent_name=ci_test_agent \
+            --data 'agent_description=CI test agent' \
+            --data route_path=/ci-test \
+            --data team_name=ci_team \
+            --data 'framework=CrewAI' \
+            --defaults --trust
+
+      - name: Inject GitHub token into pyproject.toml
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: |
+          sed -i 's|https://github.com/Simpplr/ai-platform-infra-sdk.git|https://x-access-token:${{ secrets.SIMPPLR_AI_INFRA_SDK_TOKEN }}@github.com/Simpplr/ai-platform-infra-sdk.git|g' pyproject.toml
+
+      - name: Install dependencies
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: uv sync --extra dev
+
+      - name: Create test environment file
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: |
+          cat > .env << 'EOF'
+          AGENT_NAME=test_agent
+          SMTIP_TID=test-tenant-id
+          SMTIP_FEATURE=smart_answers
+          ENVIRONMENT=test
+          LOG_LEVEL=INFO
+          AWS_DEFAULT_REGION=us-west-2
+          LLM_ENDPOINT=http://localhost:8080
+          AI_CONFIG_API_BASE_URL=http://localhost:8080
+          REDIS_VAULT_PATH=test/redis
+          LANGFUSE_VAULT_PATH=test/langfuse
+          THREAD_POOL_MAX_WORKERS=4
+          LLM_RETRIES=1
+          LANGFUSE_RETRIES=1
+          LANGFUSE_RETRY_DELAY=0.1
+          SKIP_VAULT_INTEGRATION=true
+          EOF
+
+      - name: Run unit tests with coverage
+        id: unit-tests
+        working-directory: ${{ env.GENERATED_PROJECT_DIR }}
+        run: |
+          set -o pipefail
+          uv run pytest \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --cov-report=html:htmlcov \
+            --cov-fail-under=0 \
+            --junitxml=junit.xml \
+            -v --tb=short \
+            2>&1 | tee pytest-coverage.txt
+
+      - name: Copy coverage to workspace for SonarQube
+        if: always()
+        run: |
+          cp $GENERATED_PROJECT_DIR/coverage.xml $GITHUB_WORKSPACE/coverage.xml 2>/dev/null || true
+          cp -r $GENERATED_PROJECT_DIR/htmlcov $GITHUB_WORKSPACE/htmlcov 2>/dev/null || true
+          cp $GENERATED_PROJECT_DIR/junit.xml $GITHUB_WORKSPACE/junit.xml 2>/dev/null || true
+          cp $GENERATED_PROJECT_DIR/pytest-coverage.txt $GITHUB_WORKSPACE/pytest-coverage.txt 2>/dev/null || true
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: |
+            coverage.xml
+            htmlcov/
+          retention-days: 30
+        if: always()
+
+      - name: Upload test report on failure
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: junit.xml
+          retention-days: 14
+        if: failure()
+
+      - name: Comment coverage on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: MishaKav/pytest-coverage-comment@main
+        with:
+          pytest-coverage-path: pytest-coverage.txt
+          junitxml-path: junit.xml
+          title: Unit Test Coverage
+          badge-title: Coverage
+          create-new-comment: false
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          echo "### Test Coverage Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -f pytest-coverage.txt ]; then
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            tail -20 pytest-coverage.txt >> $GITHUB_STEP_SUMMARY 2>&1
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          else
+            echo "No coverage data found" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # ---------------------------------------------------------------
+  # Job 3: SonarQube (needs coverage.xml from unit-tests)
+  # ---------------------------------------------------------------
+  sonarqube:
+    name: SonarQube Analysis
+    runs-on: kubernetes
+    needs: unit-tests
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download coverage artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-reports
+
+      - name: Rewrite coverage paths for SonarQube
+        run: |
+          if [ -f coverage.xml ]; then
+            sed -i "s|/tmp/test-project/src|$GITHUB_WORKSPACE/template/src|g" coverage.xml
+            echo "Coverage paths rewritten for SonarQube"
+          fi
+
+      - name: SonarQube scan
+        uses: sonarsource/sonarqube-scan-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+
+      - name: SonarQube Quality Gate
+        uses: sonarsource/sonarqube-quality-gate-action@v1
+        timeout-minutes: 5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+
+  # ---------------------------------------------------------------
+  # Summary (runs after all jobs)
+  # ---------------------------------------------------------------
+  summary:
+    name: Pipeline Summary
+    runs-on: kubernetes
+    needs: [lint, unit-tests, sonarqube]
+    if: ${{ always() }}
+
+    steps:
+      - name: Build summary
+        run: |
+          echo "### CI Pipeline Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Job | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Lint, Format & Type Check | \`${{ needs.lint.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Unit Tests & Coverage | \`${{ needs.unit-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| SonarQube Analysis | \`${{ needs.sonarqube.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Branch:** \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY

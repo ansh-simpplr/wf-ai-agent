@@ -1,0 +1,145 @@
+[project]
+name = "wf-ai-agent"
+version = "0.1.0"
+description = "Wf Ai Agent powered by AI Platform"
+authors = [{ name = "workflow-builder", email = "ansh.gupta@simpplr.com" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ai-infra-python-sdk-core>=0.4.0",
+    "ai-infra-python-sdk-agent-config>=0.2.0",
+    "ai-infra-python-sdk-mongodb>=0.1.2",
+    "ai-infra-python-sdk-postgresql>=0.1.2",
+    "ai-infra-python-sdk-vault>=0.1.3",
+    "simpplr-python-tracing>=3.0.0",
+    "simpplr-agent-runtime>=0.6.0",
+    "fastapi>=0.104.0",
+    "uvicorn[standard]>=0.24.0",
+    "websockets>=16.0",
+    "requests>=2.28.0",
+    "python-dotenv>=1.0.0",
+    "pydantic-settings>=2.0.0",
+    "opentelemetry-instrumentation-httpx>=0.43b0,<0.60b1",
+    "opentelemetry-instrumentation-requests>=0.43b0,<0.60b1",
+    "opentelemetry-exporter-otlp>=1.34.0,<1.35",
+    "opentelemetry-instrumentation-fastapi>=0.43b0,<0.60b1",
+    "opentelemetry-semantic-conventions>=0.45.0,<0.60b1",
+    "opentelemetry-api>=1.34.0,<1.35",
+    "opentelemetry-sdk>=1.34.0,<1.35",
+    "redis>=7.1.0",
+    "tenacity>=8.2.0",
+    "openai>=2.29.0",
+    "toons>=0.5.0",
+]
+
+# All SDK packages pinned to the same commit for deterministic, conflict-free resolution.
+# The SDK is a uv workspace monorepo — each package has its own tag, but uv requires
+# all sources from the same repo to resolve to the same commit. Using `rev` satisfies this.
+# To upgrade: run `git ls-remote https://github.com/Simpplr/ai-platform-infra-sdk.git HEAD`,
+# update the rev below, then `uv lock --refresh`.
+[tool.uv.sources]
+ai-infra-python-sdk-core = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6" }
+ai-infra-python-sdk-agent-config = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/ai_infra_python_sdk_agent_config" }
+ai-infra-python-sdk-mongodb = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/ai_infra_python_sdk_mongodb" }
+ai-infra-python-sdk-postgresql = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/ai_infra_python_sdk_postgresql" }
+ai-infra-python-sdk-vault = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/ai_infra_python_sdk_vault" }
+simpplr-python-tracing = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/simpplr_python_tracing" }
+simpplr-agent-runtime = { git = "https://github.com/Simpplr/ai-platform-infra-sdk.git", rev = "82fe4c373f7bc87e18f3a7999e91dae748a61bb6", subdirectory = "packages/simpplr_agent_runtime" }
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "httpx>=0.24.0",
+    "pytest-cov>=4.0.0",
+    "pre-commit>=3.6.0",
+    "ruff>=0.11.0",
+    "mypy>=1.9.0",
+    "types-requests>=2.28.0",
+    "types-PyYAML>=6.0.0",
+]
+
+[project.scripts]
+run_api = "api:run_api_server"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_agents", "src/api", "src/utils", "src/db_connections"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "src/ai_agents"]
+pythonpath = ["src"]
+markers = [
+    "unit: Unit tests for individual components",
+    "integration: Integration tests for component interactions",
+    "api: API tests for FastAPI endpoints",
+    "agent: Tests for AI agents and workflows",
+    "e2e: End-to-end full workflow tests (may call real services)",
+    "eval: LLM evaluation tests",
+]
+asyncio_mode = "auto"
+addopts = "-v --tb=short"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::SyntaxWarning"]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = [
+    "*/tests/*",
+    "*/config/write_prompts_to_langfuse.py",
+    "*/tools/*.py",
+    "*/api/kafka_pipeline.py",
+]
+
+[tool.coverage.report]
+fail_under = 90
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+    'if __name__ == "__main__"',
+]
+
+# ── Ruff (replaces black + isort + flake8) ───────────────────────
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+exclude = [
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "build",
+    "dist",
+    "*.egg-info",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I"]
+# E203: whitespace before ':'  — ignored for black-compat slice formatting
+# E501: line too long          — formatter handles line length
+ignore = ["E203", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"src/api/schemas.py" = ["F401"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["simpplr_agent_runtime", "simpplr_tracing"]
+known-first-party = ["ai_agents", "api", "utils", "db_connections"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+exclude = ["\\.venv/", "venv/", "build/", "dist/"]
+plugins = ["pydantic.mypy"]

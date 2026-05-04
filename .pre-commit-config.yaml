@@ -1,0 +1,41 @@
+repos:
+  - repo: local
+    hooks:
+      - id: remove-mypy-cache
+        name: Remove .mypy_cache
+        entry: bash -c "rm -rf .mypy_cache"
+        language: system
+        pass_filenames: false
+
+      - id: pytest-coverage
+        name: pytest with coverage (fail under from pyproject)
+        entry: bash -c "ROOT=\"$(git rev-parse --show-toplevel)\" && cd \"$ROOT\" && COVERAGE_FILE=/tmp/.coverage_precommit PYTHONPATH=\"$ROOT/src\" uv run pytest --cov=agent --cov-report=term-missing"
+        language: system
+        pass_filenames: false
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+        exclude: ^src/agent/config/(agents|tasks)\.yaml$
+      - id: check-yaml
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+      - id: check-merge-conflict
+      - id: debug-statements
+
+  # Linting, import sorting & formatting (replaces isort + black + flake8)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.0
+    hooks:
+      - id: ruff
+        args: ["--fix", "--exit-non-zero-on-fix"]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.9.0
+    hooks:
+      - id: mypy
+        additional_dependencies: [types-requests, types-redis, types-PyYAML]
+        args: ["--config-file", "pyproject.toml"]

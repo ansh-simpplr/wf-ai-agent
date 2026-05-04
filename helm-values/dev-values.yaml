@@ -1,0 +1,57 @@
+microservicesName:
+  wf-ai-agent-app:
+    isHpaEnabled: true
+    autoscalingMinReplicas: 2
+    autoscalingMaxReplicas: 2
+    nodeSelector:
+      label: graviton
+    tolerations:
+      - effect: NoSchedule
+        key: taint
+        operator: Equal
+        value: graviton
+    tolerationsEnabled: true
+    nodeSelectorEnabled: true
+
+ingress:
+  annotations: {}
+  overrideAnnotations:
+    alb.ingress.kubernetes.io/group.name: ingress-dev-2
+    alb.ingress.kubernetes.io/load-balancer-name: ingress-alb-dev-2
+
+#***********************************************************************************************************#
+# ConfigMap Variables #
+# Common configurations across all services included in this repo
+#***********************************************************************************************************#
+
+configMap:
+  data:
+    ENV: dev
+    PORT: "5000"
+    LOG_LEVEL: info
+    ENV_REGION: dev
+    AI_INFRA_LOG_LEVEL: info
+
+    # AWS Configuration
+    AWS_SM_REGION: us-west-2
+
+    ENVIRONMENT: dev
+    OTEL_SERVICE_NAME: "wf-ai-agent"
+    SERVICE_VERSION: "dev"
+    CREWAI_DISABLE_TELEMETRY: "true"
+    AGENT_NAME: wf-ai-agent
+
+    AWS_SM_VAULT_CONFIG: vault/dev/orion
+    AWS_DEFAULT_REGION: us-west-2
+    SQL_VAULT_PATH: services/data/infra/dev/static/db/ai_platform_memory
+    REDIS_VAULT_PATH: services/data/infra/dev/static/redis/zeus
+    LANGFUSE_VAULT_PATH: services/data/llm-orchestrator/dev/static/key/langfuse-v3
+    AI_CONFIG_API_BASE_URL: https://api-be.dev.simpplr.xyz
+    LLM_GATEWAY_URL: https://api-be.dev.simpplr.xyz
+
+    # Kafka trace ingestion
+    KAFKA_ENABLED: "true"
+    KAFKA_BOOTSTRAP_ADDRESS: "b-3.zeusbasesharedpreprod.68d6s9.c14.kafka.us-west-2.amazonaws.com:9094,b-1.zeusbasesharedpreprod.68d6s9.c14.kafka.us-west-2.amazonaws.com:9094,b-2.zeusbasesharedpreprod.68d6s9.c14.kafka.us-west-2.amazonaws.com:9094"
+    KAFKA_TRACES_TOPIC: "AI_Trace_Ingestion_Event_Dev"
+
+    MONGO_VAULT_PATH: services/data/infra/dev/static/mongo_db/ai_platform_memory
